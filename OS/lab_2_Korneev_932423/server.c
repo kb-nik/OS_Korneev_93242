@@ -5,6 +5,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -19,40 +20,12 @@ static void sighup_handler(int sig)
 
 int main(void)
 {
-    // Блокировка сигнала
-    sigset_t blocked_mask, original_mask, wait_mask;
-
-    sigemptyset(&blocked_mask);
-    sigaddset(&blocked_mask, SIGHUP);
-
-    if (sigprocmask(SIG_BLOCK, &blocked_mask, &original_mask) == -1) {
-        perror("sigprocmask");
-        return EXIT_FAILURE;
-    }
-
-    // Регистрация обработчика
-    struct sigaction action = {0};
-    action.sa_handler = sighup_handler;
-    sigemptyset(&action.sa_mask);
-
-    if (sigaction(SIGHUP, &action, NULL) == -1) {
-        perror("sigaction");
-        return EXIT_FAILURE;
-    }
-
-    wait_mask = original_mask;
-    sigdelset(&wait_mask, SIGHUP);
-
     // Создание серверного сокета
-    int server_fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
+    int server_fd;
+    server_fd = socket(AF_INET, SOCK_STREAM, 0);
 
     if (server_fd == -1) {
         perror("socket");
-        return EXIT_FAILURE;
-    }
-
-    if (server_fd >= FD_SETSIZE) {
-        close(server_fd);
         return EXIT_FAILURE;
     }
 
@@ -65,16 +38,46 @@ int main(void)
         return EXIT_FAILURE;
     }
 
-    struct sockaddr_in address = {0};
+    int port = 12345;
+    struct sockaddr_in address;
+    memset(&address, 0, sizeof(address));
 
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = htonl(INADDR_ANY);
-    address.sin_port = htons(12345);
+    address.sin_port = htons(port);
 
     if (bind(server_fd, (struct sockaddr *)&address,
-             sizeof(address)) == -1 ||
-        listen(server_fd, 16) == -1) {
-        perror("bind/listen");
+             sizeof(address)) == -1) {
+        perror("bind");
+        close(server_fd);
+        return EXIT_FAILURE;
+    }
+
+    if (listen(server_fd, 16) == -1) {
+        perror("listen");
+        close(server_fd);
+        return EXIT_FAILURE;
+    }
+
+    struct sigaction action;
+    memset(&action, 0, sizeof(action));
+    action.sa_handler = sighup_handler;
+    sigemptyset(&action.sa_mask);
+    action.sa_flags = 0;
+
+    if (sigaction(SIGHUP, &action, NULL) == -1) {
+        perror("sigaction");
+        close(server_fd);
+        return EXIT_FAILURE;
+    }
+
+    sigset_t blocked_mask;
+    sigset_t original_mask;
+    sigemptyset(&blocked_mask);
+    sigaddset(&blocked_mask, SIGHUP);
+
+    if (sigprocmask(SIG_BLOCK, &blocked_mask, &original_mask) == -1) {
+        perror("sigprocmask");
         close(server_fd);
         return EXIT_FAILURE;
     }
@@ -82,7 +85,7 @@ int main(void)
     int client_fd = -1;
     char buffer[1024];
 
-    printf("Сервер запущен. Порт 12345, PID %ld\n", (long)getpid());
+    printf("Сервер запущен. Порт %d, PID %ld\n", port, (long)getpid());
 
     // Основной цикл
     while (1) {
@@ -100,34 +103,31 @@ int main(void)
             max_fd = client_fd;
 
         int result = pselect(max_fd + 1, &read_fds,
-                             NULL, NULL, NULL, &wait_mask);
+                             NULL, NULL, NULL, &original_mask);
 
-        if (result == -1 && errno != EINTR) {
+        if (result == -1) {
+            if (errno == EINTR) {
+                if (was_sighup) {
+                    puts("Получен SIGHUP");
+                    was_sighup = 0;
+                }
+                continue;
+            }
+
             perror("pselect");
             break;
         }
-
-        // Обработка сигнала
-        if (was_sighup) {
-            puts("Получен SIGHUP");
-            was_sighup = 0;
-        }
-
-        if (result == -1)
-            continue;
 
         // Новое подключение
         if (FD_ISSET(server_fd, &read_fds)) {
             int fd = accept(server_fd, NULL, NULL);
 
             if (fd == -1) {
-                if (errno != EAGAIN && errno != EWOULDBLOCK &&
-                    errno != EINTR)
-                    perror("accept");
+                perror("accept");
             } else {
                 puts("Новое подключение");
 
-                if (client_fd == -1 && fd < FD_SETSIZE)
+                if (client_fd == -1)
                     client_fd = fd;
                 else {
                     close(fd);
@@ -139,7 +139,7 @@ int main(void)
         // Получение данных
         if (client_fd != -1 && FD_ISSET(client_fd, &read_fds)) {
             ssize_t n = recv(client_fd, buffer,
-                             sizeof(buffer), MSG_DONTWAIT);
+                             sizeof(buffer), 0);
 
             if (n > 0)
                 printf("Получено байтов: %zd\n", n);
@@ -147,8 +147,7 @@ int main(void)
                 puts("Клиент отключился");
                 close(client_fd);
                 client_fd = -1;
-            } else if (errno != EAGAIN && errno != EWOULDBLOCK &&
-                       errno != EINTR) {
+            } else {
                 perror("recv");
                 close(client_fd);
                 client_fd = -1;
