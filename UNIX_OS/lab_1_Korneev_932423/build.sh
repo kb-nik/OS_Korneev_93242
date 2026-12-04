@@ -1,7 +1,5 @@
 #!/bin/sh
-
 PROG=${0##*/}
-
 E_USAGE=1
 E_SOURCE=2
 E_NO_OUTPUT=3
