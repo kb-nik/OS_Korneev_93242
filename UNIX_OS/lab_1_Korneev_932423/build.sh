@@ -76,8 +76,10 @@ esac
 OUTPUT=$(printf '%s\n' "$OUTPUT" | sed 's/[[:space:]]*$//')
 [ -n "$OUTPUT" ] || die "$E_NO_OUTPUT" "в $SRC не найден комментарий 'Output: <имя файла>'"
 case $OUTPUT in
-    */* | . | ..) die "$E_NO_OUTPUT" "некорректное имя конечного файла: '$OUTPUT'" ;;
+    */* | . | .. | "$SRC_NAME") die "$E_NO_OUTPUT" "некорректное имя конечного файла: '$OUTPUT'" ;;
 esac
+DEST=$SRC_DIR/$OUTPUT
+[ ! -d "$DEST" ] || die "$E_COPY" "путь результата является каталогом: $DEST"
 
 case $LANG_KIND in
     c)   COMPILER=${CC:-cc} ;;
@@ -86,7 +88,12 @@ case $LANG_KIND in
 esac
 command -v "$COMPILER" >/dev/null 2>&1 || die "$E_NO_COMPILER" "компилятор не найден: $COMPILER"
 
-WORKDIR=$(mktemp -d "${TMPDIR:-/tmp}/build.XXXXXX") || die "$E_TMPDIR" "не удалось создать временный каталог"
+TMP_ROOT=${TMPDIR:-/tmp}
+case $TMP_ROOT in
+    /*) ;;
+    *) TMP_ROOT=$PWD/$TMP_ROOT ;;
+esac
+WORKDIR=$(mktemp -d "$TMP_ROOT/build.XXXXXX") || die "$E_TMPDIR" "не удалось создать временный каталог"
 
 cd -- "$WORKDIR" || die "$E_TMPDIR" "не удалось перейти во временный каталог"
 TMPDIR=$WORKDIR
@@ -114,8 +121,8 @@ esac
 
 [ -f "$WORKDIR/result" ] || die "$E_COMPILE" "компилятор не создал конечный файл"
 
-cp -- "$WORKDIR/result" "$SRC_DIR/$OUTPUT" \
-    || die "$E_COPY" "не удалось записать $SRC_DIR/$OUTPUT"
+mv -f -- "$WORKDIR/result" "$DEST" \
+    || die "$E_COPY" "не удалось записать $DEST"
 
-printf '%s: собран %s\n' "$PROG" "$SRC_DIR/$OUTPUT"
+printf '%s: собран %s\n' "$PROG" "$DEST"
 exit 0
