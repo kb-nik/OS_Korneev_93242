@@ -18,17 +18,46 @@
 
 ## Запуск
 
-Выполните из каталога лабораторной:
+Сборка образа и запуск одного контейнера:
 
 ```sh
-docker volume create shared-files
-docker build -t concurrent-files:1.0 .
-docker run -d --name cfworker-1 \
-    --mount type=volume,src=shared-files,destination=/shared \
-    concurrent-files:1.0
-docker exec cfworker-1 ls -la /shared
-docker stop cfworker-1
-docker rm cfworker-1
+docker compose up -d --build --scale worker=1
 ```
 
-Для запуска 10 или 50 экземпляров повторите команду `docker run` с разными именами контейнеров и тем же томом.
+Запуск 10 контейнеров:
+
+```sh
+docker compose up -d --scale worker=10
+```
+
+Запуск 50 контейнеров:
+
+```sh
+docker compose up -d --scale worker=50
+```
+
+Просмотр запущенных контейнеров:
+
+```sh
+docker compose ps
+```
+
+Просмотр содержимого общего тома:
+
+```sh
+docker compose exec worker ls -la /shared
+```
+
+Просмотр содержимого созданных файлов:
+
+```sh
+docker compose exec worker sh -c 'cat /shared/[0-9]*'
+```
+
+Остановка и удаление контейнеров:
+
+```sh
+docker compose down
+```
+
+
