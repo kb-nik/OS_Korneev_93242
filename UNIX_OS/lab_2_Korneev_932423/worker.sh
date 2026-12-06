@@ -6,7 +6,6 @@ LOCK=$DIR/.lock
 ID=$(od -An -N 8 -tx1 /dev/urandom | tr -d ' \n')
 [ "${#ID}" -eq 16 ] || exit 1
 
-# Обработчик сигнала отмечает остановку. Цикл сам удаляет свой файл.
 stopping=0
 trap 'stopping=1' INT TERM HUP
 
@@ -28,7 +27,6 @@ create_file() (
     printf '%s\n' "$name"
 ) 9>"$LOCK"
 
-# Удаление меняет набор свободных имён, поэтому использует тот же lock.
 remove_file() (
     flock -x 9 || exit 1
     rm -f -- "$DIR/$name"
