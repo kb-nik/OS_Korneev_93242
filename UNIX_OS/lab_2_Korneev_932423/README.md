@@ -18,16 +18,17 @@
 
 ## Запуск
 
+Выполните из каталога лабораторной:
+
 ```sh
-./run.sh 50          # собрать образ и запустить 50 контейнеров на общем томе
-./check.sh           # проверить отсутствие гонок (10 снимков тома)
-docker logs cfworker-1
-./stop.sh --purge    # остановить контейнеры и удалить том
+docker volume create shared-files
+docker build -t concurrent-files:1.0 .
+docker run -d --name cfworker-1 \
+    --mount type=volume,src=shared-files,destination=/shared \
+    concurrent-files:1.0
+docker exec cfworker-1 ls -la /shared
+docker stop cfworker-1
+docker rm cfworker-1
 ```
 
-Файлы:
-
-- `worker.sh` — скрипт контейнера;
-- `Dockerfile` — образ на базе Alpine;
-- `run.sh`, `stop.sh` — запуск и остановка N экземпляров;
-- `check.sh` — проверка на гонки.
+Для запуска 10 или 50 экземпляров повторите команду `docker run` с разными именами контейнеров и тем же томом.
