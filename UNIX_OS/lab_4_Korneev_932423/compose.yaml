@@ -1,0 +1,31 @@
+services:
+  broker:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - broker-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 1s
+      retries: 15
+
+  api:
+    build: .
+    command: ["api"]
+    depends_on:
+      broker:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  worker:
+    build: .
+    command: ["worker"]
+    depends_on:
+      broker:
+        condition: service_healthy
+    restart: on-failure
+
+volumes:
+  broker-data:
